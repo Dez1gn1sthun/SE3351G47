@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MODELS, SIGN_FALLBACK, SIGN_NODE_NAME, WASD_MOVE_SPEED } from './config';
+import { CAMPUS_MARKERS, MODELS, WASD_MOVE_SPEED, type CampusMarkerDefinition } from './config';
 import { GroundNavigator } from './GroundNavigator';
 import type { ProgressFn } from './types';
 
@@ -232,12 +232,48 @@ interface DebugNode {
 }
 
 /**
- * Campus scene: the engineering buildings, the ground marker for the `sign`
- * empty, and orbiting.
+ * One building marker: the empty it hangs from, the DOM card that draws it, and
+ * the ground ring that pins it to the pavement.
+ */
+export interface CampusMarker {
+  readonly definition: CampusMarkerDefinition;
+  /** World position of the empty; the card points here. */
+  readonly anchor: THREE.Vector3;
+  readonly group: THREE.Group;
+  readonly ring: THREE.Mesh;
+  /** Phase offset so the rings do not all breathe in unison. */
+  readonly phase: number;
+  /** Assigned by `attachLabel` once CampusApp has built the card. */
+  label: HTMLElement | null;
+  /** Cached card width; re-measured on resize so the card never clips. */
+  labelWidth: number;
+}
+
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+/**
+ * Parses the dev-only `?sign=x,y,z` / `?sign=SEB:x,y,z` marker override, used to
+ * try a position without re-exporting the model.
+ */
+function readSignOverride(
+  raw: string | null,
+): { node: string | null; point: THREE.Vector3 } | null {
+  if (!raw) return null;
+
+  const [head, tail] = raw.includes(':') ? raw.split(':', 2) : [null, raw];
+  const [x, y, z] = (tail ?? '').split(',').map(Number);
+  if (![x, y, z].every((value) => Number.isFinite(value))) return null;
+
+  return { node: head, point: new THREE.Vector3(x, y, z) };
+}
+
+/**
+ * Campus scene: the engineering buildings, a marker per building empty, and
+ * orbiting.
  *
- * The marker is authored in Blender as an empty named `sign`; a DOM label is
- * projected from that world-space point every frame, so moving the empty in the
- * source file moves the UI with it.
+ * Each marker is authored in Blender as an empty named after its building
+ * (ACEB, SEB, TEB); a DOM label per marker is projected from that world-space
+ * point every frame, so moving an empty in the source file moves its UI with it.
  */
 export class CampusView {
   readonly scene = new THREE.Scene();
@@ -245,17 +281,13 @@ export class CampusView {
   readonly controls: OrbitControls;
   readonly navigation: GroundNavigator;
 
-  /** World-space anchor of the `sign` empty. */
-  readonly anchor = new THREE.Vector3(SIGN_FALLBACK.x, SIGN_FALLBACK.y, SIGN_FALLBACK.z);
+  /** One entry per building in `CAMPUS_MARKERS`, in that order. */
+  readonly markers: CampusMarker[] = [];
 
-  private readonly marker = new THREE.Group();
-  private readonly ring: THREE.Mesh;
   private groundMesh: THREE.Mesh | null = null;
   private model: THREE.Object3D | null = null;
   private debugNodes: DebugNode[] = [];
   private elapsed = 0;
-  /** Cached label width; re-measured on resize so the card never clips. */
-  private labelWidth = 0;
 
   private readonly renderer: THREE.WebGLRenderer;
   private readonly sun: THREE.DirectionalLight;
@@ -264,6 +296,8 @@ export class CampusView {
   private readonly glassMeshes: THREE.Mesh[] = [];
   /** Sky gradient, reused as the probe's backdrop. */
   private skyTexture: THREE.Texture | null = null;
+  /** The studio void painted behind the model. */
+  private voidTexture: THREE.Texture | null = null;
   /** Cached so the camera can be re-fitted when the viewport changes shape. */
   private frameCenter = new THREE.Vector3();
   private frameRadius = 0;
@@ -307,8 +341,63 @@ export class CampusView {
     // Cheap sky/ground bounce; most of the ambient comes from the env map below.
     const bounce = new THREE.HemisphereLight('#cfe0ff', '#3a4034', 0.3);
 
-    this.scene.add(this.sun, this.sun.target, bounce, this.marker);
-    this.ring = this.buildMarker();
+    this.scene.add(this.sun, this.sun.target, bounce);
+
+    this.makeVoid();
+  }
+
+  /**
+   * The void the campus floats in.
+   *
+   * A flat near-black page behind a floating photogrammetry tile reads as an
+   * unfinished scene: no sense of depth, and nothing for the tile to sit on.
+   * A soft pool of light drawn as the scene background gives the model a place
+   * to stand without pretending to be a horizon: it is brightest behind the
+   * buildings, falls off with the viewport, and darkens into a vignette at the
+   * corners, so the cut edge of the tile meets a gradient rather than a gap.
+   *
+   * Drawn as a texture rather than a CSS gradient on purpose: it has to travel
+   * with the canvas through orbit, resize and the room transition.
+   */
+  private makeVoid(): void {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const glow = ctx.createRadialGradient(
+      size * 0.5,
+      size * 0.44,
+      0,
+      size * 0.5,
+      size * 0.44,
+      size * 0.72,
+    );
+    glow.addColorStop(0, '#233044');
+    glow.addColorStop(0.4, '#141c28');
+    glow.addColorStop(0.75, '#0a0e15');
+    glow.addColorStop(1, '#05070b');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+
+    // A gradient this dark bands visibly in 8-bit; a couple of levels of noise
+    // dither the steps away and add a little texture to the empty space.
+    const image = ctx.getImageData(0, 0, size, size);
+    for (let i = 0; i < image.data.length; i += 4) {
+      const noise = (Math.random() - 0.5) * 2.2;
+      for (let channel = 0; channel < 3; channel += 1) {
+        const value = (image.data[i + channel] ?? 0) + noise;
+        image.data[i + channel] = Math.min(255, Math.max(0, value));
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.voidTexture = texture;
+    this.scene.background = texture;
   }
 
   /**
@@ -348,7 +437,7 @@ export class CampusView {
    * A ground ring plus a centre dot: reads as a location on the map, and keeps
    * the label honest even when the camera is high above the campus.
    */
-  private buildMarker(): THREE.Mesh {
+  private buildMarker(definition: CampusMarkerDefinition, anchor: THREE.Vector3): CampusMarker {
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(3.8, 4.6, 64),
       new THREE.MeshBasicMaterial({
@@ -361,6 +450,8 @@ export class CampusView {
     );
     ring.rotation.x = -Math.PI / 2;
     ring.renderOrder = 2;
+
+    const group = new THREE.Group();
 
     const core = new THREE.Mesh(
       new THREE.CircleGeometry(1.3, 28),
@@ -376,9 +467,19 @@ export class CampusView {
     core.position.y = 0.02;
     core.renderOrder = 3;
 
-    this.marker.add(ring, core);
-    this.marker.position.set(this.anchor.x, 0.05, this.anchor.z);
-    return ring;
+    group.add(ring, core);
+    group.position.set(anchor.x, this.groundHeightAt(anchor), anchor.z);
+    this.scene.add(group);
+
+    return {
+      definition,
+      anchor,
+      group,
+      ring,
+      phase: (this.markers.length * Math.PI) / 2,
+      label: null,
+      labelWidth: 0,
+    };
   }
 
   async load(onProgress?: ProgressFn): Promise<void> {
@@ -405,6 +506,11 @@ export class CampusView {
         if (standard.map) standard.map.anisotropy = 8;
         if (mesh === this.groundMesh) continue;
 
+        // The scan ships unlit, so its textures carry their own shading; the
+        // blockout tuning below would only muddy them. Guard on the material
+        // type so a re-exported blockout still gets tuned.
+        if (!standard.isMeshStandardMaterial) continue;
+
         tuneSurface(standard);
         applyMassingSurface(standard, material.name !== 'Glass');
         if (material.name === 'Glass') this.glassMeshes.push(mesh);
@@ -412,55 +518,89 @@ export class CampusView {
     });
 
     this.scene.add(this.model);
+    // The loader leaves the graph's world matrices for the first render; the
+    // marker anchors and the ground rays both read them, so settle them now.
+    this.model.updateMatrixWorld(true);
+
     if (this.groundMesh) {
       this.makeGroundShadowReceiver();
     }
 
-    const sign = this.model.getObjectByName(SIGN_NODE_NAME);
-    if (sign) {
-      this.anchor.setFromMatrixPosition(sign.matrixWorld);
-    } else {
-      console.error(
-        `No "${SIGN_NODE_NAME}" empty in ${MODELS.campus}; using the fallback anchor.`,
-        this.anchor.toArray(),
-      );
-    }
-
-    // Dev convenience: `?sign=x,y,z` retunes the marker without re-exporting.
-    if (import.meta.env.DEV) {
-      const override = new URLSearchParams(location.search).get('sign');
-      if (override) {
-        const [x, y, z] = override.split(',').map(Number);
-        if ([x, y, z].every((value) => Number.isFinite(value))) {
-          this.anchor.set(x ?? 0, y ?? 0, z ?? 0);
-        }
-      }
-    }
-
-    this.placeMarkerOnTerrain();
-
+    this.readMarkers();
     this.frameBuildings();
     this.captureReflectionProbe();
     this.mountDebugNodes();
   }
 
   /**
-   * Frames the building cluster rather than the whole terrain quad, so the sign
-   * is readable on first paint instead of being one pixel in a car park.
+   * Turns one empty per building into a marker. The empty's world position is
+   * the card anchor; the ring drops to the surface underneath so it never
+   * floats above the pavement.
+   */
+  private readMarkers(): void {
+    if (!this.model) return;
+
+    // Dev convenience: `?sign=x,y,z` retunes the one marker with a room and
+    // `?sign=SEB:x,y,z` a named one, without re-exporting the model.
+    const override = import.meta.env.DEV
+      ? readSignOverride(new URLSearchParams(location.search).get('sign'))
+      : null;
+
+    for (const definition of CAMPUS_MARKERS) {
+      const anchor = new THREE.Vector3(...definition.fallback);
+      const empty = this.model.getObjectByName(definition.node);
+      if (empty) {
+        anchor.setFromMatrixPosition(empty.matrixWorld);
+      } else {
+        console.error(
+          `No "${definition.node}" empty in ${MODELS.campus}; using its fallback anchor.`,
+          anchor.toArray(),
+        );
+      }
+
+      const overridden =
+        override && (override.node === null ? definition.room !== null : override.node === definition.node);
+      if (overridden) anchor.copy(override.point);
+
+      this.markers.push(this.buildMarker(definition, anchor));
+    }
+  }
+
+  /**
+   * Height of the nearest surface under a marker's anchor. The scan's pavement
+   * sits at y = 0, which is also the answer when nothing is directly below.
+   */
+  private groundHeightAt(anchor: THREE.Vector3): number {
+    if (!this.model) return Math.max(anchor.y, 0.05);
+
+    // Start just above the anchor and look down: the empty usually sits inside
+    // the building footprint, so a ray from way above would stop on the roof.
+    const origin = anchor.clone().setY(anchor.y + 1);
+    const hit = new THREE.Raycaster(origin, DOWN)
+      .intersectObject(this.model, true)
+      .find((candidate) => candidate.point.y <= origin.y - 0.05);
+
+    return hit ? hit.point.y + 0.08 : 0.05;
+  }
+
+  /**
+   * Frames the marked buildings rather than the whole terrain, so each marker is
+   * readable on first paint instead of being one pixel in a car park.
    */
   private frameBuildings(): void {
     if (!this.model) return;
 
-    const buildings = new THREE.Box3();
-    const ground = new THREE.Box3();
-    this.model.traverse((child) => {
-      const mesh = child as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      if (child.name.toLowerCase().includes('ground')) ground.expandByObject(mesh);
-      else buildings.expandByObject(mesh);
-    });
+    const box = new THREE.Box3();
+    for (const marker of this.markers) box.expandByPoint(marker.anchor);
+    // Room for the buildings themselves, which extend past their emptied point.
+    if (!box.isEmpty()) box.expandByScalar(14);
 
-    const box = buildings.isEmpty() ? ground : buildings;
+    if (box.isEmpty()) {
+      this.model.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh) box.expandByObject(mesh);
+      });
+    }
     if (box.isEmpty()) return;
 
     this.frameCenter = box.getCenter(new THREE.Vector3());
@@ -503,8 +643,8 @@ export class CampusView {
     cubeCamera.position.copy(position);
 
     // Hidden while probing: the glazing would otherwise reflect itself and go
-    // black, and the marker is not part of the building.
-    const hidden: THREE.Object3D[] = [...this.glassMeshes, this.marker];
+    // black, and the markers are not part of the building.
+    const hidden: THREE.Object3D[] = [...this.glassMeshes, ...this.markers.map((m) => m.group)];
     const previousVisibility = hidden.map((object) => object.visible);
     hidden.forEach((object) => {
       object.visible = false;
@@ -624,38 +764,23 @@ export class CampusView {
     mesh.receiveShadow = true;
   }
 
-  /**
-   * Drops the marker onto the terrain surface. The satellite scan is not flat,
-   * so a downward ray is more reliable than trusting the empty's Y value.
-   */
-  private placeMarkerOnTerrain(): void {
-    let height = Math.max(this.anchor.y, 0.05);
+  /** Grows the markers in, staggered, once the model is on screen. */
+  revealMarkers(): void {
+    if (this.markers.length === 0) return;
 
-    if (this.groundMesh) {
-      const raycaster = new THREE.Raycaster(
-        new THREE.Vector3(this.anchor.x, this.anchor.y + 200, this.anchor.z),
-        new THREE.Vector3(0, -1, 0),
-      );
-      const hit = raycaster.intersectObject(this.groundMesh, false)[0];
-      // Trust the empty: only follow the surface when the two nearly agree, so a
-      // sign authored on a roof or mid-air stays exactly where it was placed.
-      if (hit && Math.abs(hit.point.y - this.anchor.y) < 2.5) {
-        height = hit.point.y + 0.06;
-      }
-    }
-
-    this.marker.position.set(this.anchor.x, height, this.anchor.z);
-  }
-
-  /** Grows the marker in once the model is on screen. */
-  revealMarker(): void {
     const from = performance.now();
     const grow = (): void => {
-      const t = Math.min((performance.now() - from) / 650, 1);
-      this.marker.scale.setScalar(1 - Math.pow(1 - t, 3));
-      if (t < 1) requestAnimationFrame(grow);
+      const elapsed = performance.now() - from;
+      let settled = true;
+      this.markers.forEach((marker, index) => {
+        const t = Math.min(Math.max((elapsed - index * 90) / 650, 0), 1);
+        marker.group.scale.setScalar(1 - Math.pow(1 - t, 3));
+        if (t < 1) settled = false;
+      });
+      if (!settled) requestAnimationFrame(grow);
     };
-    this.marker.scale.setScalar(0);
+
+    for (const marker of this.markers) marker.group.scale.setScalar(0);
     grow();
   }
 
@@ -664,44 +789,69 @@ export class CampusView {
     this.controls.update(dt);
 
     this.elapsed += dt;
-    // Slow breathing pulse so the marker reads as a target, not a sticker.
-    const pulse = 1 + Math.sin(this.elapsed * 1.9) * 0.07;
-    this.ring.scale.setScalar(pulse);
-    (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.8 - (pulse - 1) * 2;
+    // Slow breathing pulse so each marker reads as a target, not a sticker.
+    for (const marker of this.markers) {
+      const pulse = 1 + Math.sin(this.elapsed * 1.9 + marker.phase) * 0.07;
+      marker.ring.scale.setScalar(pulse);
+      (marker.ring.material as THREE.MeshBasicMaterial).opacity = 0.8 - (pulse - 1) * 2;
+    }
 
     this.updateDebugNodes();
   }
 
   /**
-   * Places the DOM sign label on the screen position of the `sign` empty.
-   * Written to `visibility` rather than `hidden`: it stays cheap per frame and
-   * never triggers layout.
+   * Places every marker's DOM card on the screen position of its empty. Written
+   * to `visibility` rather than `hidden`: it stays cheap per frame and never
+   * triggers layout.
    */
-  positionLabel(el: HTMLElement): void {
-    const projected = this.anchor.clone().project(this.camera);
+  positionLabels(): void {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
-    const x = (projected.x * 0.5 + 0.5) * width;
-    const y = (-projected.y * 0.5 + 0.5) * height;
+    const projected = new THREE.Vector3();
 
-    if (this.labelWidth === 0) {
-      const card = el.querySelector('.sign__card');
-      this.labelWidth = card instanceof HTMLElement ? card.offsetWidth : 170;
+    for (const marker of this.markers) {
+      const el = marker.label;
+      if (!el) continue;
+
+      projected.copy(marker.anchor).project(this.camera);
+      const x = (projected.x * 0.5 + 0.5) * width;
+      const y = (-projected.y * 0.5 + 0.5) * height;
+
+      if (marker.labelWidth === 0) {
+        const card = el.querySelector('.sign__card');
+        marker.labelWidth = card instanceof HTMLElement ? card.offsetWidth : 170;
+      }
+
+      // The card is hidden when its anchor drops out of view, but it slides along
+      // the viewport edge rather than being cut off: on a narrow phone the card
+      // sits very close to the side and would otherwise be unreachable.
+      const onScreen = projected.z < 1 && y > 150 && y < height - 20;
+      el.style.visibility = onScreen ? 'visible' : 'hidden';
+      if (!onScreen) continue;
+
+      // Cards that overlap stack by depth, so the nearer building wins. Kept
+      // under the loader (z-index 10) so a card never floats over a download.
+      const depth = THREE.MathUtils.clamp(projected.z, 0, 1);
+      el.style.zIndex = String(Math.round((1 - depth) * 9));
+
+      const half = marker.labelWidth / 2 + 12;
+      const clamped = Math.min(Math.max(x, half), Math.max(half, width - half));
+      const shift = Math.round(clamped - x);
+      el.style.setProperty('--label-shift', `${shift}px`);
+      el.classList.toggle('is-shifted', Math.abs(shift) > 2);
+      el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
     }
+  }
 
-    // The card is hidden when the anchor drops out of view, but it slides along
-    // the viewport edge rather than being cut off: on a narrow phone the sign
-    // sits very close to the side and would otherwise be unreachable.
-    const onScreen = projected.z < 1 && y > 150 && y < height - 20;
-    el.style.visibility = onScreen ? 'visible' : 'hidden';
-    if (!onScreen) return;
-
-    const half = this.labelWidth / 2 + 12;
-    const clamped = Math.min(Math.max(x, half), Math.max(half, width - half));
-    const shift = Math.round(clamped - x);
-    el.style.setProperty('--label-shift', `${shift}px`);
-    el.classList.toggle('is-shifted', Math.abs(shift) > 2);
-    el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+  /** Hands the card for `node` to its marker; called once per marker. */
+  attachLabel(node: string, el: HTMLElement): void {
+    const marker = this.markers.find((candidate) => candidate.definition.node === node);
+    if (!marker) {
+      console.error(`No marker for "${node}"; its card will never be positioned.`);
+      return;
+    }
+    marker.label = el;
+    el.hidden = false;
   }
 
   /* -------------------------------------------------- dev-only node labels */
@@ -753,13 +903,17 @@ export class CampusView {
   resize(width: number, height: number): void {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.labelWidth = 0; // media queries may change the card's size
+    // Media queries may change the cards' size.
+    for (const marker of this.markers) marker.labelWidth = 0;
     if (!this.touched) this.layout();
   }
 
   dispose(): void {
     this.navigation.dispose();
     this.controls.dispose();
+    this.scene.background = null;
+    this.voidTexture?.dispose();
+    this.skyTexture?.dispose();
     this.scene.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;

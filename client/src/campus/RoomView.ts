@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MODELS, ROOM_WASD_MOVE_SPEED } from './config';
+import { ROOM_WASD_MOVE_SPEED } from './config';
 import { GroundNavigator } from './GroundNavigator';
 import type { ProgressFn } from './types';
 
@@ -42,9 +42,9 @@ export class RoomView {
     this.scene.add(fill, this.model);
   }
 
-  async load(onProgress?: ProgressFn): Promise<void> {
+  async load(modelUrl: string, onProgress?: ProgressFn): Promise<void> {
     const gltf = await new GLTFLoader().loadAsync(
-      MODELS.room,
+      modelUrl,
       (event) => onProgress?.(event.loaded, event.total),
     );
 

@@ -5,24 +5,27 @@ import { CampusView } from './CampusView';
 import { LoaderOverlay } from './LoaderOverlay';
 import { RoomView } from './RoomView';
 import { RoomTour, loadRoomContent } from './RoomTour';
-import { ROOM } from './config';
+import { CAMPUS_MARKERS, ROOMS } from './config';
 import type { Mode } from './types';
 
 /**
  * The 3D campus page: one WebGL renderer shared by two scenes.
  *
- * - `campus` — the orbitable campus model with a sign anchored over ACEB.
- * - `room`   — the ACEB 1420 LiDAR scan, loaded when the sign is clicked and
+ * - `campus` — the orbitable campus model with one marker per building in
+ *              `CAMPUS_MARKERS`.
+ * - `room`   — the LiDAR scan of a room, loaded when its marker is clicked and
  *              disposed again when the user leaves it.
  */
 export class CampusApp {
 
   // Get references to the HTML elements used by the campus interface.
   private readonly canvas = requireElement<HTMLCanvasElement>('#scene');
-  private readonly sign = requireElement<HTMLElement>('#sign');
+  private readonly signTemplate = requireElement<HTMLTemplateElement>('#sign-template');
   private readonly hud = requireElement<HTMLElement>('#hud');
   private readonly roomBar = requireElement<HTMLElement>('#room-bar');
   private readonly roomHint = requireElement<HTMLElement>('#room-hint');
+  private readonly roomTitle = requireElement<HTMLElement>('#room-title');
+  private readonly roomKicker = requireElement<HTMLElement>('#room-kicker');
   private readonly backButton = requireElement<HTMLButtonElement>('#back');
 
   // Objects responsible for rendering and displaying the 3D content.
@@ -46,13 +49,18 @@ export class CampusApp {
   // Prevents multiple room-loading operations from running at once.
   private busy = false;
 
+  /** Marker cards on screen, keyed by the empty that anchors them. */
+  private readonly cards = new Map<string, HTMLElement>();
+
+  /** Room the user last asked for, so Retry knows what to load again. */
+  private requestedRoom: string | null = null;
+
   // Stores the timestamp of the previous animation frame.
   private previousFrame = performance.now();
 
   /**
    * Initializes the campus application.
    * Creates the WebGL renderer, campus scene and loading overlay.
-   * Also fills in the room title and credit information.
    */
   constructor(private readonly options: CampusOptions) {
     // Create the renderer using the selected performance settings.
@@ -63,10 +71,6 @@ export class CampusApp {
 
     // Create the loading overlay and connect its retry button.
     this.loader = new LoaderOverlay(() => this.retry());
-
-    // Display the room title and its associated information.
-    requireElement('#room-title').textContent = ROOM.title;
-    requireElement('#room-kicker').textContent = `${ROOM.kicker} · ${ROOM.credit}`;
   }
 
   /**
@@ -104,16 +108,16 @@ export class CampusApp {
       // Hide the loading overlay and display the campus interface.
       this.loader.close();
       this.hud.hidden = false;
-      this.sign.hidden = false;
+      this.attachMarkerCards();
 
-      // Reveal the interactive marker above the ACEB building.
-      this.campus.revealMarker();
+      // Reveal the interactive markers over their buildings.
+      this.campus.revealMarkers();
 
-      // Position the HTML sign at the correct location on the 3D model.
-      this.campus.positionLabel(this.sign);
+      // Position the marker cards at their buildings on the 3D model.
+      this.campus.positionLabels();
 
-      // Entry-screen area choice: go straight into the room.
-      if (this.options.room === 'aceb-1420') void this.openRoom();
+      // Entry-screen area choice: go straight into that room.
+      if (this.options.room) void this.openRoom(this.options.room);
     } catch (error) {
       // Display an error message if the campus model cannot load.
       this.loader.showError(error);
@@ -121,16 +125,63 @@ export class CampusApp {
   }
 
   /**
-   * Loads and opens the ACEB 1420 room scan.
+   * Builds one card per marker from the `<template>` in campus.html, so the copy
+   * and the markup stay in HTML. A marker whose building has no scan yet still
+   * gets a card: it names the building and says the room is not ready.
+   */
+  private attachMarkerCards(): void {
+    if (this.cards.size > 0) return;
+
+    for (const definition of CAMPUS_MARKERS) {
+      const card = this.signTemplate.content.firstElementChild?.cloneNode(true);
+      if (!(card instanceof HTMLElement)) continue;
+
+      card.querySelector('.sign__kicker')!.textContent = definition.kicker;
+      card.querySelector('.sign__title')!.textContent = definition.title;
+      card.querySelector('.sign__hint-text')!.textContent = definition.hint;
+
+      const room = definition.room;
+      if (room) {
+        card.setAttribute('aria-label', `Open the room scan of ${definition.title}`);
+        card.addEventListener('click', () => void this.openRoom(room));
+        card.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            void this.openRoom(room);
+          }
+        });
+      } else {
+        // Nothing to open yet: a label rather than a button that does nothing.
+        card.classList.add('sign--soon');
+        card.removeAttribute('tabindex');
+        card.setAttribute('role', 'note');
+        card.setAttribute('aria-label', `${definition.title}: ${definition.hint}`);
+      }
+
+      document.body.append(card);
+      this.cards.set(definition.node, card);
+      this.campus.attachLabel(definition.node, card);
+    }
+  }
+
+  /**
+   * Loads and opens the room scan behind a marker (a key in `ROOMS`).
    * Prevents duplicate loading and ignores requests if the room
    * is already being displayed.
    */
-  private async openRoom(): Promise<void> {
+  private async openRoom(roomId: string): Promise<void> {
     if (this.busy || this.mode === 'room') return;
+
+    const room = ROOMS[roomId];
+    if (!room) {
+      console.error(`No room "${roomId}" in ROOMS (client/src/campus/config.ts).`);
+      return;
+    }
 
     // Indicate that a room-loading operation is in progress.
     this.busy = true;
-    this.loader.open(`Loading ${ROOM.title} scan`);
+    this.requestedRoom = roomId;
+    this.loader.open(`Loading ${room.title} scan`);
 
     // Create a new room view and adjust it to the current window size.
     const next = new RoomView(this.canvas);
@@ -138,14 +189,18 @@ export class CampusApp {
 
     try {
       // Load the room scan and report its progress to the loading overlay.
-      await next.load(this.loader.setProgress);
+      await next.load(room.model, this.loader.setProgress);
 
       // Store the loaded room and switch the application to room mode.
       this.room = next;
       this.mode = 'room';
 
-      const content = await loadRoomContent('aceb-1420');
+      const content = await loadRoomContent(roomId);
       if (content) this.tour = new RoomTour(next, content);
+
+      // Name the room in the room bar.
+      this.roomTitle.textContent = room.title;
+      this.roomKicker.textContent = `${room.kicker} · ${room.credit}`;
 
       // Hide the campus interface and display the room controls.
       this.setRoomUiVisible(true);
@@ -185,30 +240,30 @@ export class CampusApp {
     // Restore the campus interface and hide the room controls.
     this.setRoomUiVisible(false);
 
-    // Update the sign's position and restore keyboard focus to it.
-    this.campus.positionLabel(this.sign);
-    this.sign.focus({ preventScroll: true });
+    // Return keyboard focus to the marker that opened the room.
+    this.campus.positionLabels();
+    const marker = CAMPUS_MARKERS.find((definition) => definition.room === this.requestedRoom);
+    this.cards.get(marker?.node ?? '')?.focus({ preventScroll: true });
   }
 
   /**
    * Retries loading whichever scene previously failed.
    * Loads the campus if it has not loaded yet;
-   * otherwise, retries loading the room scan.
+   * otherwise, retries the room scan the user asked for.
    */
   private retry(): void {
-    // Retry whichever download failed: the campus on first load, otherwise the room.
-    if (this.campusLoaded) void this.openRoom();
-    else void this.loadCampus();
+    if (!this.campusLoaded) void this.loadCampus();
+    else if (this.requestedRoom) void this.openRoom(this.requestedRoom);
   }
 
   /**
    * Controls which HTML interface elements are visible.
    *
-   * When in the room, the campus sign and HUD are hidden.
+   * When in the room, the campus markers and HUD are hidden.
    * When back on campus, the room controls are hidden.
    */
   private setRoomUiVisible(inRoom: boolean): void {
-    this.sign.hidden = inRoom;
+    for (const card of this.cards.values()) card.hidden = inRoom;
     this.hud.hidden = inRoom;
     this.roomBar.hidden = !inRoom;
     this.roomHint.hidden = !inRoom;
@@ -218,22 +273,11 @@ export class CampusApp {
 
   /**
    * Connects user interactions to their corresponding functions.
-   * Handles mouse clicks, keyboard input and window resizing.
+   * Handles window resizing, the back button and leaving the room.
    */
   private wireEvents(): void {
     // Resize the 3D display whenever the browser window changes size.
     window.addEventListener('resize', this.resize);
-
-    // Open the room when the user clicks the campus sign.
-    this.sign.addEventListener('click', () => void this.openRoom());
-
-    // Allow the sign to be activated using the keyboard.
-    this.sign.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        void this.openRoom();
-      }
-    });
 
     // Return to the campus when the back button is clicked.
     this.backButton.addEventListener('click', () => this.closeRoom());
@@ -246,7 +290,7 @@ export class CampusApp {
 
   /**
    * Updates the renderer and both views when the window is resized.
-   * Also repositions the campus sign if the campus scene is active.
+   * Also repositions the campus markers if the campus scene is active.
    */
   private readonly resize = (): void => {
     const width = window.innerWidth;
@@ -259,8 +303,8 @@ export class CampusApp {
     this.campus.resize(width, height);
     this.room?.resize(width, height);
 
-    // Recalculate the sign's screen position when displaying the campus.
-    if (this.mode === 'campus') this.campus.positionLabel(this.sign);
+    // Recalculate the markers' screen positions when displaying the campus.
+    if (this.mode === 'campus') this.campus.positionLabels();
   };
 
   /* ------------------------------------------------------------------ loop */
@@ -281,9 +325,9 @@ export class CampusApp {
       this.tour?.update(dt);
       this.renderer.render(this.room.scene, this.room.camera);
     } else {
-      // Update the campus scene and reposition its interactive sign.
+      // Update the campus scene and reposition the interactive markers.
       this.campus.update(dt);
-      this.campus.positionLabel(this.sign);
+      this.campus.positionLabels();
 
       // Render the campus using the campus camera.
       this.renderer.render(this.campus.scene, this.campus.camera);

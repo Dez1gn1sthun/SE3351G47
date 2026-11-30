@@ -28,8 +28,9 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  /* Flat on purpose: CampusView.ts fogs the terrain to this exact colour, so the
-     model dissolves into the page instead of ending on a visible edge. */
+  /* The colour behind the canvas before WebGL starts and inside the loader.
+     Once the campus is up, CampusView paints its own studio backdrop (a soft
+     pool of light falling to near-black) as the scene background. */
   background: var(--backdrop);
   color: var(--text);
   font-family: var(--font);
@@ -185,6 +186,41 @@ body {
 .sign:focus-visible .sign__card {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
+}
+
+/* A building whose room has not been scanned yet: the card names the building
+   and says so, so the marker never reads as a button that went nowhere. */
+.sign--soon {
+  cursor: default;
+}
+
+.sign--soon .sign__dot {
+  background: var(--muted);
+  box-shadow:
+    0 0 0 4px rgba(151, 164, 186, 0.14),
+    0 0 18px 4px rgba(151, 164, 186, 0.2);
+}
+
+.sign--soon .sign__dot::after {
+  display: none;
+}
+
+.sign--soon .sign__card::before {
+  background: var(--muted);
+}
+
+.sign--soon .sign__kicker {
+  color: var(--muted);
+}
+
+.sign--soon .sign__hint svg {
+  display: none;
+}
+
+.sign--soon:hover .sign__card {
+  transform: translateX(calc(-50% + var(--label-shift, 0px)));
+  border-color: var(--border);
+  box-shadow: var(--shadow);
 }
 
 @keyframes pulse {

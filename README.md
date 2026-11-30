@@ -1,8 +1,10 @@
 # Western Engineering · Virtual Explorer
 
 A landing page plus an orbitable 3D model of Western University's engineering
-buildings. A sign pinned to the model opens a LiDAR scan of **ACEB 1420**: click
-it and you are standing inside the room.
+buildings. A marker on each building hangs off an empty in the model: the one on
+**ACEB** opens a LiDAR scan of room 1420, and clicking it puts you inside.
+Markers on **TEB** and **SEB** name their building until a room scan exists for
+them.
 
 Built with TypeScript, Vite and Three.js. No framework.
 
@@ -64,7 +66,7 @@ host, including GitHub Pages under a subpath.
 ```text
 client/                     everything the browser loads (Vite root)
   index.html                landing page markup
-  campus.html               3D campus markup: canvas, sign card, HUD, loader
+  campus.html               3D campus markup: canvas, marker card template, HUD, loader
   public/                   copied to dist/ as-is
     content.json            editable landing-page copy and text-tour content
     favicon.svg
@@ -82,9 +84,9 @@ client/                     everything the browser loads (Vite root)
       main.ts               entry point for campus.html
       CampusApp.ts          renderer, mode switching, load/error flow, loop
       LoaderOverlay.ts      progress / error / retry overlay
-      CampusView.ts         campus scene, camera framing, sign marker + projection
+      CampusView.ts         campus scene, camera framing, building markers + projection
       RoomView.ts           interior scan scene and disposal
-      config.ts             model paths, sign node name, copy
+      config.ts             model paths, building markers, rooms, copy
       types.ts
     shared/
       dom.ts                element lookup and HTML escaping
@@ -96,7 +98,7 @@ server/
   node/index.mjs            `npm run serve` entry point
   node/StaticServer.mjs     dependency-free static file server
   python/server.py          standard-library equivalent
-scripts/                    sign injection for the glb and the .blend
+scripts/                    empty injection for the glb and the .blend
 blender/Eng.blend           source of the campus model
 docs/reference/             reference render of the campus model
 ```
@@ -117,32 +119,28 @@ docs/reference/             reference render of the campus model
 
 ## How the campus works
 
-- **Campus.** `models/eng-campus.glb` is framed to the building cluster on load,
-  then handed to `OrbitControls`. The camera re-fits if the window is resized
-  before the user starts orbiting, so portrait phones get a workable framing
-  instead of a cropped one.
-- **Sign.** The model contains an empty named `sign`. Each frame its world
-  position is projected to screen space and a DOM card is moved to that point
-  (see `CampusView.positionLabel`). The card is hidden rather than clipped when
-  the anchor leaves the viewport. In the scene itself, a pulsing ring is dropped
-  onto the terrain under the anchor with a downward raycast, because the
-  photogrammetry ground is not flat.
-- **Look.** The massing blocks are untextured boxes, so most of the realism
-  comes from the light rig:
-  - a sky-gradient environment map, which gives the PBR sheen a bare
-    directional light can't;
-  - a 30-degree sun with real shadow maps;
-  - contact occlusion and faint mottling injected in the shader;
-  - a sky-bounce fill so the shaded faces aren't charcoal.
-
-  The sun's angle is matched to the shadows baked into the satellite imagery.
-  The terrain's cut sides are painted as a dark plinth, so the photogrammetry
-  tile reads as a deliberate diorama rather than a slice of land floating in
-  the void.
-- **Room.** Clicking the sign lazily loads `models/aceb-1420.glb` (20 MB) into a
-  second scene and derives an eye point from the scan's bounding box. Leaving
-  the room disposes the geometry and textures to give the GPU memory back.
-  Reopening it re-fetches from the HTTP cache.
+- **Campus.** `models/eng-campus.glb` is a photogrammetry scan of the precinct
+  with one empty per marker. It is framed to the marked buildings on load, then
+  handed to `OrbitControls`. The camera re-fits if the window is resized before
+  the user starts orbiting, so portrait phones get a workable framing instead of
+  a cropped one.
+- **Markers.** `CAMPUS_MARKERS` in `config.ts` lists one entry per building:
+  the empty it hangs from, its card copy, and the room it opens (or `null`).
+  Each frame the empty's world position is projected to screen space and a DOM
+  card is moved to that point (see `CampusView.positionLabels`). A card is
+  hidden rather than clipped when its anchor leaves the viewport, and cards that
+  overlap stack by depth. In the scene itself, a pulsing ring is dropped onto
+  the surface under each anchor with a downward raycast, because the scan's
+  ground is not flat.
+- **Look.** The scan ships unlit (`KHR_materials_unlit`) with its shading baked
+  into 350 small textures, so `CampusView` leaves those materials alone: the
+  blockout-era tuning (sky-gradient environment, contact occlusion, mottling,
+  glazing probe) only runs on lit materials, and still applies if the blockout
+  model is ever brought back.
+- **Room.** Clicking the ACEB marker lazily loads `models/aceb-1420.glb` (20 MB)
+  into a second scene and derives an eye point from the scan's bounding box.
+  Leaving the room disposes the geometry and textures to give the GPU memory
+  back. Reopening it re-fetches from the HTTP cache.
 
 Controls: drag to orbit, right-drag to pan, scroll to zoom, and hold W/A/S/D
 to move the orbit point across the ground plane relative to the camera. In the
@@ -150,45 +148,42 @@ room, drag to look around, scroll to move, and use W/A/S/D for the same
 ground-plane movement; press `Esc` (or the Campus button) to leave.
 "← Back to start" in the top-left corner returns to the landing page.
 
-## Moving the sign
+## Moving and adding markers
 
-The empty marks the entrance of ACEB (the Amit Chakma Engineering Building) and
-currently sits at glTF `20, 1.5, -4.5`. Either move it in Blender and re-export,
-or patch the export directly (position is in glTF coordinates: Y up, metres):
-
-```bash
-npm run sign -- client/public/models/eng-campus.glb 20,1.5,-4.5
-```
-
-To keep the `.blend` source in agreement, run the Blender-side helper with the
-same numbers:
+The campus model carries one empty per marked building: `ACEB`, `SEB`, `TEB`
+(glTF coordinates, Y up, metres). Move one in Blender and re-export, or patch the
+export directly:
 
 ```bash
-blender -b Eng.blend --python scripts/add-sign-to-blend.py -- 20,1.5,-4.5
+npm run sign -- client/public/models/eng-campus.glb SEB:42.41,8.52,-102.79
 ```
 
-**The empty has to be selected when exporting the campus.** Blender's glTF
-exporter ships only the selected objects. The model has been re-exported once
-without the empty; when that happens, the app silently falls back to
-`SIGN_FALLBACK` and the marker drifts to wherever that point lands in the new
-geometry. After any re-export, run `npm run sign --` again. It is idempotent: if
-the node already exists, it moves it.
+The third argument is `NAME:x,y,z`; give only `x,y,z` and the node is called
+`sign`. The script is idempotent: if the node already exists, it moves it, and it
+leaves every byte of geometry, material and texture data untouched.
 
-If the empty ever goes missing (after a re-export from a stale `.blend`, say),
-the app still renders the marker at `SIGN_FALLBACK` in
-`client/src/campus/config.ts` and logs an error.
+To add another building, drop its room scan in `client/public/models/`, add it to
+`ROOMS` in `client/src/campus/config.ts`, and add an entry to `CAMPUS_MARKERS`
+pointing at the empty's name with that room id. A marker whose `room` is `null`
+still renders, with a card that says the scan is coming soon.
+
+If an empty goes missing (a re-export that skipped it), the marker falls back to
+the coordinates in `CAMPUS_MARKERS` and the app logs an error. Each marker keeps
+its own `fallback`, so a broken export never drags a marker onto another
+building.
 
 Dev helpers, which are stripped from production builds: append `?nodes` to
-`campus.html` to draw every node name on screen, or `?sign=x,y,z` to try a
-marker position without re-exporting.
+`campus.html` to draw every node name on screen, or `?sign=x,y,z` (the marker
+that has a room) / `?sign=SEB:x,y,z` (a named one) to try a position without
+re-exporting.
 
 ## Assets
 
 | File | Size | Notes |
 | --- | --- | --- |
-| `client/public/models/eng-campus.glb` | 13 MB | campus blockout + satellite terrain, 12 nodes + `sign` |
+| `client/public/models/eng-campus.glb` | 15 MB | campus photogrammetry scan, 1 mesh (350 unlit primitives) + `ACEB`/`SEB`/`TEB` empties |
 | `client/public/models/aceb-1420.glb` | 20 MB | Scaniverse LiDAR scan, single mesh, 245k vertices |
-| `blender/Eng.blend` | 4.3 MB | source scene |
+| `blender/Eng.blend` | 480 MB | blockout scene behind the previous campus model; the shipped scan is a separate export |
 
 Committed as plain binaries. Both files are well under GitHub's 100 MB limit,
 so LFS isn't worth the setup cost here. `*.blend1` backups are ignored.

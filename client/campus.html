@@ -8,34 +8,33 @@
     <title>Western Engineering · 3D Campus</title>
     <meta
       name="description"
-      content="Orbit Western University's engineering buildings in 3D, then step inside ACEB 1420 through a LiDAR scan."
+      content="Orbit Western University's engineering buildings in 3D, then step inside a room through a LiDAR scan."
     />
   </head>
   <body>
     <canvas id="scene" aria-label="Interactive 3D model of Western University's engineering buildings"></canvas>
 
-    <!-- Anchor for the `sign` empty: a zero-size point positioned by projection. -->
-    <div
-      id="sign"
-      class="sign"
-      role="button"
-      tabindex="0"
-      hidden
-      aria-label="Open the LiDAR scan of room ACEB 1420"
-    >
-      <span class="sign__dot" aria-hidden="true"></span>
-      <span class="sign__stem" aria-hidden="true"></span>
-      <span class="sign__card">
-        <span class="sign__kicker">LiDAR scan</span>
-        <span class="sign__title">ACEB 1420</span>
-        <span class="sign__hint">
-          Click to step inside
-          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" />
-          </svg>
+    <!--
+      Card skeleton for one building marker: CampusApp clones it once per entry
+      in CAMPUS_MARKERS and CampusView projects it onto that building's empty.
+      A marker with a room becomes a button; one without keeps the label only.
+    -->
+    <template id="sign-template">
+      <div class="sign" role="button" tabindex="0" hidden>
+        <span class="sign__dot" aria-hidden="true"></span>
+        <span class="sign__stem" aria-hidden="true"></span>
+        <span class="sign__card">
+          <span class="sign__kicker"></span>
+          <span class="sign__title"></span>
+          <span class="sign__hint">
+            <span class="sign__hint-text"></span>
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" />
+            </svg>
+          </span>
         </span>
-      </span>
-    </div>
+      </div>
+    </template>
 
     <header id="hud" class="hud" hidden>
       <a class="hud__home" href="./">← Back to start</a>

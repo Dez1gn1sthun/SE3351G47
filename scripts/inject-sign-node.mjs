@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 /**
- * Adds (or repositions) the `sign` empty inside a GLB.
+ * Adds (or repositions) a marker empty inside a GLB.
  *
- * The campus export has no `sign` object, but the site needs a 3D anchor for
- * the marker UI. Editing the JSON chunk directly keeps every byte of geometry,
- * material and texture data untouched — only one extra node is appended.
+ * The campus model needs one empty per marker UI (`ACEB`, `SEB`, `TEB`). Editing
+ * the JSON chunk directly keeps every byte of geometry, material and texture
+ * data untouched — only one extra node is appended.
  *
  * The .blend source gets the same empty through scripts/add-sign-to-blend.py;
- * re-run this script after any re-export that drops it.
+ * re-run this script after any re-export that drops an empty.
  *
- * Usage: npm run sign -- [file.glb] [x,y,z]
+ * Usage: npm run sign -- [file.glb] [NAME:]x,y,z
+ *   npm run sign -- client/public/models/eng-campus.glb SEB:42.41,8.52,-102.79
  */
 // Import functions for reading and writing files.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -21,21 +22,23 @@ const GLB_MAGIC = 0x46546c67;
 // CHUNK_JSON identifies the JSON chunk inside a GLB file.
 const CHUNK_JSON = 0x4e4f534a;
 
-// Name of the node that this script will add or reposition.
-const SIGN_NAME = 'sign';
+// Node name used when the third argument gives coordinates only.
+const DEFAULT_SIGN_NAME = 'sign';
 
 // Get the GLB file path from the command-line arguments.
 // If no file is provided, use the default campus model.
 const file = process.argv[2] ?? 'client/public/models/eng-campus.glb';
 
-// Get the sign's x, y, and z coordinates from the command line.
-// If no coordinates are provided, use the default position.
-const coords = (process.argv[3] ?? '54.5,4,34').split(',').map(Number);
+// Get the node name (optional, before a colon) and its x, y, z coordinates.
+// If no coordinates are provided, use the historical default position.
+const raw = process.argv[3] ?? `${DEFAULT_SIGN_NAME}:54.5,4,34`;
+const [signName, coordsArg] = raw.includes(':') ? raw.split(':', 2) : [DEFAULT_SIGN_NAME, raw];
+const coords = coordsArg.split(',').map(Number);
 
 // Check that exactly three valid numbers were provided.
 // The coordinates must represent x, y, and z.
 if (coords.length !== 3 || coords.some((n) => !Number.isFinite(n))) {
-  console.error('usage: node scripts/inject-sign-node.mjs [file.glb] [x,y,z]');
+  console.error('usage: node scripts/inject-sign-node.mjs [file.glb] [NAME:]x,y,z');
 
   // Stop the program if the coordinates are invalid.
   process.exit(1);
@@ -87,21 +90,21 @@ const scene = json.scenes[json.scene ?? 0];
 // Make sure the active scene has a nodes array.
 scene.nodes ??= [];
 
-// Search through the existing nodes to see whether a node named "sign" exists.
+// Search through the existing nodes to see whether a node with this name exists.
 // findIndex returns the node's position in the array, or -1 if it is not found.
-let index = json.nodes.findIndex((node) => node.name === SIGN_NAME);
+let index = json.nodes.findIndex((node) => node.name === signName);
 
-// Check whether the sign node already exists.
+// Check whether the node already exists.
 if (index === -1) {
-  // Create a new node with the name "sign" and the specified coordinates.
+  // Create a new node with the requested name and coordinates.
   // push adds the node to the end of the nodes array.
   // It returns the new array length, so subtract 1 to get its index.
-  index = json.nodes.push({ name: SIGN_NAME, translation: coords }) - 1;
+  index = json.nodes.push({ name: signName, translation: coords }) - 1;
 
-  // Display a message indicating that a new sign node was added.
-  console.log(`added "${SIGN_NAME}" as node ${index} at ${coords.join(', ')}`);
+  // Display a message indicating that a new node was added.
+  console.log(`added "${signName}" as node ${index} at ${coords.join(', ')}`);
 } else {
-  // Get the existing sign node using its index.
+  // Get the existing node using its index.
   const node = json.nodes[index];
 
   // Update the existing node's position with the new coordinates.
@@ -112,8 +115,8 @@ if (index === -1) {
   // rather than its previous transformation matrix.
   delete node.matrix;
 
-  // Display a message indicating that the existing sign node was moved.
-  console.log(`moved existing "${SIGN_NAME}" (node ${index}) to ${coords.join(', ')}`);
+  // Display a message indicating that the existing node was moved.
+  console.log(`moved existing "${signName}" (node ${index}) to ${coords.join(', ')}`);
 }
 
 // Check whether the sign node is already included in the active scene.
