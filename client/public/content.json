@@ -1,5 +1,5 @@
 {
-  "_readme": "Editable content for the WEVE landing page (BR-13): site links, the areas and points of interest shown in the text-only tour, and the 3D room tour (rooms). Info images are optional and live in client/public/images/info/; missing ones are hidden automatically.",
+  "_readme": "Editable content for the WEVE landing page (BR-13): site links, the buildings and rooms listed in the navigation panel, the areas and points of interest shown in the text-only tour, and the 3D room tour (rooms). To list the classes held in a room, add {\"code\", \"name\"} entries to rooms.<id>.courses. Info images are optional and live in client/public/images/info/; missing ones are hidden automatically.",
   "site": {
     "title": "Western Engineering Virtual Explorer",
     "programLink": {
@@ -8,25 +8,67 @@
     },
     "analyticsEndpoint": null
   },
+  "buildings": [
+    {
+      "id": "aceb",
+      "code": "ACEB",
+      "name": "Amit Chakma Engineering Building",
+      "marker": "ACEB",
+      "area": "aceb",
+      "summary": "Western Engineering's newest building, built around tiered classrooms for the integrated engineering curriculum. Room ACEB 1420 is scanned and can be explored in 3D."
+    },
+    {
+      "id": "seb",
+      "code": "SEB",
+      "name": "Spencer Engineering Building",
+      "marker": "SEB",
+      "area": "seb",
+      "summary": "The Faculty's main building: the Dean's office, the Mechanical and Materials and the Civil and Environmental Engineering departments, and the student lounge. Room scans are coming soon."
+    },
+    {
+      "id": "teb",
+      "code": "TEB",
+      "name": "Thompson Engineering Building",
+      "marker": "TEB",
+      "area": "teb",
+      "summary": "Opened in 2004, home to the Electrical and Computer Engineering department (which runs Software Engineering) and Chemical and Biochemical Engineering. Room scans are coming soon."
+    }
+  ],
   "areas": {
     "campus": {
       "name": "Western Engineering campus",
-      "description": "A 3D model of the engineering precinct: the building masses sit on satellite imagery of the site. A sign at the entrance of the Amit Chakma Engineering Building (ACEB) opens room ACEB 1420.",
+      "description": "A 3D model of the engineering precinct built from a photogrammetry scan. Markers stand on three of the Faculty's buildings: the Amit Chakma Engineering Building (ACEB), the Spencer Engineering Building (SEB) and the Thompson Engineering Building (TEB). The ACEB marker opens a LiDAR scan of room ACEB 1420.",
       "infoPoints": [
         {
           "id": "teb",
-          "title": "TEB",
-          "text": "Coming soon."
+          "title": "TEB — Thompson Engineering Building",
+          "text": "Opened in 2004, TEB houses the Electrical and Computer Engineering department, which runs the Software Engineering program, and the Chemical and Biochemical Engineering department. Room scans for TEB are coming soon."
         },
         {
           "id": "seb",
-          "title": "SEB",
-          "text": "Coming soon."
+          "title": "SEB — Spencer Engineering Building",
+          "text": "The Alexander Charles Spencer Engineering Building is the Faculty's main building, with the Dean's office, Undergraduate Services and the student lounge. Room scans for SEB are coming soon."
         },
         {
           "id": "aceb",
-          "title": "ACEB",
-          "text": "The Amit Chakma Engineering Building is featured in the 3D campus tour, including access to the ACEB 1420 LiDAR room scan."
+          "title": "ACEB — Amit Chakma Engineering Building",
+          "text": "Western Engineering's newest building, designed around tiered classrooms. It is featured in the 3D tour, including the ACEB 1420 LiDAR room scan."
+        }
+      ]
+    },
+    "aceb": {
+      "name": "Amit Chakma Engineering Building (ACEB)",
+      "description": "Western Engineering's newest facility, roughly 100,000 square feet, which has won a provincial award of excellence for new green buildings. Its tiered classrooms were built for Western's integrated engineering curriculum: case-method engineering innovation courses alongside core civil, chemical, electrical and mechanical engineering courses. It is also home to the university-wide School of Biomedical Engineering.",
+      "infoPoints": [
+        {
+          "id": "aceb-tiered-classrooms",
+          "title": "Tiered classrooms",
+          "text": "Large tiered lecture rooms such as ACEB 1420 put every seat in view of the front wall, so large classes can share one room."
+        },
+        {
+          "id": "aceb-bme",
+          "title": "School of Biomedical Engineering",
+          "text": "Space in ACEB is dedicated to the School of Biomedical Engineering, which draws on engineering, medicine and science across the university."
         }
       ]
     },
@@ -37,14 +79,14 @@
         {
           "id": "whiteboards",
           "title": "Whiteboards",
-          "text": "Whiteboards run along the front wall of ACEB 1420. During lectures, Lecturers would write Mathamatical proofs, Formulas, or worked examples",
+          "text": "Whiteboards run along the front wall of ACEB 1420. During lectures, instructors use them for mathematical proofs, formulas and worked examples.",
           "image": "images/info/whiteboards.jpg",
           "imageAlt": "The whiteboards on the front wall"
         },
         {
           "id": "front-desk",
           "title": "Front desk",
-          "text": "A curved desk sits at the front of the room, inside the innermost row. This desk is often used by the lecturer to connect their device to prepare for lecture",
+          "text": "A curved desk sits at the front of the room, inside the innermost row. Lecturers use it to connect their laptop to the projector and prepare for the lecture.",
           "image": "images/info/front-desk.jpg",
           "imageAlt": "The curved desk at the front of the room"
         },
@@ -65,9 +107,56 @@
         {
           "id": "doors",
           "title": "Doors",
-          "text": "Doors open into the room at both ends. This lead to the ACEB hallway",
+          "text": "Doors open into the room at both ends and lead out to the ACEB hallway.",
           "image": "images/info/doors.jpg",
           "imageAlt": "A door into ACEB 1420"
+        }
+      ]
+    },
+    "seb": {
+      "name": "Spencer Engineering Building (SEB)",
+      "description": "The Alexander Charles Spencer Engineering Building is the main building of Western Engineering: a three-storey Collegiate Gothic building that holds the Dean's office and the Mechanical and Materials Engineering and Civil and Environmental Engineering departments. Most student services for the Faculty are found here. Room scans for SEB are coming soon.",
+      "infoPoints": [
+        {
+          "id": "seb-ues-lounge",
+          "title": "UES Lounge (SEB 1001)",
+          "text": "The lounge run by the Undergraduate Engineering Society, the student government of Western Engineering. A common place to meet, study between classes and find out about clubs and events."
+        },
+        {
+          "id": "seb-undergrad-services",
+          "title": "Undergraduate Services (SEB 2097)",
+          "text": "The Faculty's Undergraduate Services office, the first stop for academic questions about courses and your program."
+        },
+        {
+          "id": "seb-deans-office",
+          "title": "Dean's office",
+          "text": "The Faculty of Engineering's administration, including the Dean's office and the research office, is based in SEB."
+        },
+        {
+          "id": "seb-departments",
+          "title": "Mechanical, Materials, Civil and Environmental Engineering",
+          "text": "Both departments are based in SEB."
+        }
+      ]
+    },
+    "teb": {
+      "name": "Thompson Engineering Building (TEB)",
+      "description": "Opened in 2004, the Thompson Engineering Building is home to the Electrical and Computer Engineering department, which runs the Electrical, Computer and Software Engineering programs, and to the Chemical and Biochemical Engineering department. Its loading dock handles the Faculty's shipping and receiving. Room scans for TEB are coming soon.",
+      "infoPoints": [
+        {
+          "id": "teb-ece",
+          "title": "Electrical and Computer Engineering",
+          "text": "The ECE department, which runs the Electrical, Computer and Software Engineering programs, is based in TEB along with its research labs."
+        },
+        {
+          "id": "teb-cbe",
+          "title": "Chemical and Biochemical Engineering",
+          "text": "The Chemical and Biochemical Engineering department is also based in TEB."
+        },
+        {
+          "id": "teb-dock",
+          "title": "Shipping and receiving",
+          "text": "The Faculty's shipping address is TEB Room 40, at loading dock 59, where lab equipment and supplies arrive."
         }
       ]
     }
@@ -75,6 +164,11 @@
   "rooms": {
     "aceb-1420": {
       "name": "ACEB 1420",
+      "building": "aceb",
+      "kind": "Tiered lecture hall",
+      "capacity": 400,
+      "_courses": "Courses held in this room, shown in the navigation panel and searchable by code. Add {\"code\": \"ES 1050\", \"name\": \"...\"} entries from the current timetable.",
+      "courses": [],
       "_readme": "Positions are scan coordinates in metres (Y up), the same space as models/aceb-1420.glb. Press the point's button in the Explore menu to check it.",
       "infoPoints": [
         {
@@ -85,7 +179,7 @@
             1.9,
             2.4
           ],
-          "text": "Whiteboards run along the front wall of ACEB 1420. During lectures, Lecturers would write Mathamatical proofs, Formulas, or worked examples",
+          "text": "Whiteboards run along the front wall of ACEB 1420. During lectures, instructors use them for mathematical proofs, formulas and worked examples.",
           "image": "images/info/whiteboards.jpg",
           "imageAlt": "The whiteboards on the front wall"
         },
@@ -97,7 +191,7 @@
             1.1,
             1.8
           ],
-          "text": "A curved desk sits at the front of the room, inside the innermost row. This desk is often used by the lecturer to connect their device to prepare for lecture",
+          "text": "A curved desk sits at the front of the room, inside the innermost row. Lecturers use it to connect their laptop to the projector and prepare for the lecture.",
           "image": "images/info/front-desk.jpg",
           "imageAlt": "The curved desk at the front of the room"
         },
@@ -133,7 +227,7 @@
             1.9,
             8.3
           ],
-          "text": "Doors open into the room at both ends. This lead to the ACEB hallway",
+          "text": "Doors open into the room at both ends and lead out to the ACEB hallway.",
           "image": "images/info/doors.jpg",
           "imageAlt": "A door into ACEB 1420"
         }

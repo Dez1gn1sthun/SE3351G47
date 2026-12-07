@@ -117,6 +117,32 @@ docs/reference/             reference render of the campus model
   cookies. Events are sent to `site.analyticsEndpoint` if it is set, and
   otherwise logged to the console.
 
+## Navigation panel
+
+Both pages list every building and room from `client/public/content.json`
+(`client/src/shared/directory.ts` joins them):
+
+- **Landing page: "Find a room".** Each building with its summary, its
+  scanned rooms (kind, capacity, course codes) and notable places. The search
+  box matches a course code (`SE 3351`, `se3351`), a room or a building.
+  "Open in 3D" goes straight into the room, "Show on campus" opens the campus
+  with the camera on that building (`campus.html?focus=SEB`), and "Read more"
+  opens the text tour at that building's section.
+- **Text-only tour.** The same list, as plain text, under "Rooms and classes".
+- **Campus page: "Buildings & rooms"** (top right, or press `B`). Opening a
+  building flies the camera to its marker; a room steps inside it. Clicking the
+  TEB or SEB marker card opens that building's details here.
+
+To list the classes held in a room, add entries to its `courses` in
+`content.json`:
+
+```json
+"rooms": { "aceb-1420": { "courses": [{ "code": "ES 1050", "name": "Foundational Engineering Practice" }] } }
+```
+
+A new room appears in every list as soon as it is added to `rooms` with a
+`building` id that matches an entry in `buildings`.
+
 ## How the campus works
 
 - **Campus.** `models/eng-campus.glb` is a photogrammetry scan of the precinct

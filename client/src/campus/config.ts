@@ -47,7 +47,10 @@ export interface CampusMarkerDefinition {
   title: string;
   /** Second line: the invitation, or why there is no room to open. */
   hint: string;
-  /** Key into `ROOMS` to open on click; `null` while the building has no scan. */
+  /**
+   * Key into `ROOMS` to open on click; `null` while the building has no scan,
+   * in which case a click opens the building in the Buildings & rooms panel.
+   */
   room: string | null;
 }
 
@@ -61,7 +64,7 @@ export const CAMPUS_MARKERS: readonly CampusMarkerDefinition[] = [
     fallback: [42.41, 8.52, -102.79],
     kicker: 'Building',
     title: 'SEB',
-    hint: 'Room scan coming soon',
+    hint: 'Scan coming soon · details',
     room: null,
   },
   {
@@ -69,7 +72,7 @@ export const CAMPUS_MARKERS: readonly CampusMarkerDefinition[] = [
     fallback: [48.9, 5.77, 56.8],
     kicker: 'Building',
     title: 'TEB',
-    hint: 'Room scan coming soon',
+    hint: 'Scan coming soon · details',
     room: null,
   },
   {

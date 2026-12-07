@@ -38,6 +38,20 @@
       <a class="program-link" href="https://www.eng.uwo.ca/" target="_blank" rel="noopener">Explore Western Engineering programs</a>
       <p id="entry-error" class="entry-error" role="alert" hidden></p>
     </div>
+
+    <!-- Navigation panel (GS-16): buildings, rooms and the courses held in each. -->
+    <section id="nav-panel" class="nav-card" aria-labelledby="nav-title" hidden>
+      <h2 id="nav-title">Find a room</h2>
+      <p class="nav-intro">Search by course code, room or building, then jump straight into the room.</p>
+      <div class="nav-search" role="search">
+        <label for="nav-search" class="sr-only">Search rooms, buildings and courses</label>
+        <input id="nav-search" type="search" autocomplete="off" spellcheck="false"
+               placeholder="e.g. SE 3351, ACEB 1420, TEB" aria-describedby="nav-status">
+        <button id="nav-clear" class="nav-clear" type="button" aria-label="Clear the search" hidden>✕</button>
+      </div>
+      <p id="nav-status" class="nav-status" role="status" aria-live="polite"></p>
+      <ul id="nav-list" class="nav-list"></ul>
+    </section>
   </section>
 
   <!-- Accessible text alternative (#9, BR-11) -->

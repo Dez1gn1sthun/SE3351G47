@@ -1,4 +1,5 @@
 import { escapeHtml, requireElement } from '../shared/dom';
+import { describeRoom, type DirectoryBuilding } from '../shared/directory';
 import type { Area, InfoPoint } from './ContentRepository';
 
 export interface TextTourActions {
@@ -20,8 +21,9 @@ export class TextTour {
     requireElement('#text-to-start').addEventListener('click', () => actions.onBack());
   }
 
-  render(areas: Record<string, Area>): void {
+  render(areas: Record<string, Area>, directory: DirectoryBuilding[] = []): void {
     this.content.replaceChildren(
+      ...(directory.length ? [renderDirectory(directory)] : []),
       ...Object.entries(areas).map(([id, area]) => this.renderArea(id, area)),
     );
     // Info images are optional; drop any that have not been added yet.
@@ -39,11 +41,21 @@ export class TextTour {
   }
 
   /** Shows the tour, optionally with a notice explaining why the user is here. */
-  open(notice?: string): void {
+  /** Shows the tour, optionally scrolled to one area's section (from the navigation panel). */
+  open(notice?: string, areaId?: string): void {
     this.notice.textContent = notice ?? '';
     this.notice.hidden = !notice;
     this.setVisible(true);
-    this.root.focus();
+
+    const heading = areaId ? this.content.querySelector<HTMLElement>(`#t-${CSS.escape(areaId)}`) : null;
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+      heading.scrollIntoView({ block: 'start' });
+    } else {
+      this.root.focus();
+      window.scrollTo(0, 0);
+    }
   }
 
   private renderArea(id: string, area: Area): HTMLElement {
@@ -71,4 +83,35 @@ function renderPoint(point: InfoPoint): string {
       ${image}
       <p>${escapeHtml(point.text)}</p>
     </li>`;
+}
+
+/**
+ * "Rooms and classes": the same list as the navigation panel on the landing
+ * page (GS-16), as plain text for screen readers and devices without WebGL.
+ */
+function renderDirectory(directory: DirectoryBuilding[]): HTMLElement {
+  const section = document.createElement('section');
+  section.className = 'text-area';
+  section.setAttribute('aria-labelledby', 't-rooms');
+  section.innerHTML = `
+    <h2 id="t-rooms">Rooms and classes</h2>
+    <p>Every building in the tour, the rooms that have been scanned, and the courses held in each room.</p>
+    <ul class="text-dir">${directory
+      .map((building) => {
+        const rooms = building.rooms.length
+          ? `<ul>${building.rooms
+              .map((room) => {
+                const meta = describeRoom(room);
+                const courses = room.courses.length
+                  ? `Courses: ${room.courses.map((c) => `${escapeHtml(c.code)} (${escapeHtml(c.name)})`).join(', ')}.`
+                  : 'Course list coming soon.';
+                return `<li><strong>${escapeHtml(room.name)}</strong>${meta ? ` — ${escapeHtml(meta)}` : ''}. ${courses}</li>`;
+              })
+              .join('')}</ul>`
+          : '<p>No rooms scanned yet; room scans are coming soon.</p>';
+        return `<li><h3>${escapeHtml(building.code ? `${building.code} — ${building.name}` : building.name)}</h3>
+          ${building.summary ? `<p>${escapeHtml(building.summary)}</p>` : ''}${rooms}</li>`;
+      })
+      .join('')}</ul>`;
+  return section;
 }

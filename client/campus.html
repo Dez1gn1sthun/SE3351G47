@@ -39,7 +39,7 @@
     <header id="hud" class="hud" hidden>
       <a class="hud__home" href="./">← Back to start</a>
       <h1>Western Engineering</h1>
-      <p>Drag to orbit · Scroll to zoom · WASD move</p>
+      <p>Drag to orbit · Scroll to zoom · WASD move · B buildings &amp; rooms</p>
     </header>
 
     <div id="room-bar" class="roombar" hidden>
@@ -70,6 +70,17 @@
       <ul id="jump-list" class="panel__list"></ul>
       <h3>Points of interest</h3>
       <ul id="poi-list" class="panel__list"></ul>
+    </aside>
+    <!-- Campus navigation panel (CampusNav.ts, GS-16): fly to a building or step into a room. -->
+    <button id="campus-nav-btn" class="explore-btn" type="button" aria-expanded="false" aria-controls="campus-nav" hidden>Buildings &amp; rooms</button>
+    <aside id="campus-nav" class="panel cnav" hidden aria-labelledby="campus-nav-title">
+      <div class="panel__head">
+        <h2 id="campus-nav-title">Buildings &amp; rooms</h2>
+        <button class="panel__close" type="button" data-close aria-label="Close the buildings and rooms panel">✕</button>
+      </div>
+      <p class="cnav-intro">Open a building to fly to it, or step straight into a scanned room.</p>
+      <button class="panel-btn cnav-reset" type="button" data-action="reset">Show all buildings</button>
+      <ul id="campus-nav-list" class="cnav-list"></ul>
     </aside>
     <aside id="info-panel" class="panel panel--info" hidden role="dialog" aria-modal="false" aria-labelledby="info-title">
       <div class="panel__head">

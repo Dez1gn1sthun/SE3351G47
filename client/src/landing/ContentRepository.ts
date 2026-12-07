@@ -1,3 +1,5 @@
+import type { DirectorySource } from '../shared/directory';
+
 /**
  * Editable site content (client/public/content.json): copy, links, and the
  * areas and points of interest described in the text-only tour.
@@ -29,7 +31,7 @@ export interface Area {
   infoPoints?: InfoPoint[];
 }
 
-export interface TourContent {
+export interface TourContent extends DirectorySource {
   site: SiteContent;
   areas: Record<string, Area>;
 }

@@ -303,6 +303,14 @@ export class CampusView {
   private frameRadius = 0;
   /** Once the user orbits, resizing keeps their framing instead of resetting. */
   private touched = false;
+  /** Camera flight started by the navigation panel; cancelled by any user input. */
+  private glide: {
+    fromPos: THREE.Vector3;
+    fromTarget: THREE.Vector3;
+    toPos: THREE.Vector3;
+    toTarget: THREE.Vector3;
+    t: number;
+  } | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -328,6 +336,7 @@ export class CampusView {
     this.controls.target.set(46, 7, 26);
     this.controls.addEventListener('start', () => {
       this.touched = true;
+      this.glide = null;
     });
     this.navigation = new GroundNavigator(this.camera, this.controls, WASD_MOVE_SPEED);
 
@@ -712,20 +721,92 @@ export class CampusView {
   private layout(): void {
     if (this.frameRadius <= 0) return;
 
+    // Portrait gets up to 1.8x the pull-back: the cluster is wide, and at 1.4x
+    // the corners (including the sign) were being cropped away.
+    const distance = this.overviewDistance();
+
+    this.controls.target.copy(this.frameCenter);
+    this.camera.position.copy(this.overviewPosition(distance));
+    this.camera.lookAt(this.frameCenter);
+    this.controls.update();
+  }
+
+  /** Distance that fits the marked buildings in the current viewport. */
+  private overviewDistance(): number {
     const halfV = THREE.MathUtils.degToRad(this.camera.fov) / 2;
     const halfH = Math.atan(Math.tan(halfV) * this.camera.aspect);
     const fitV = this.frameRadius / Math.sin(halfV);
     const fitH = this.frameRadius / Math.sin(halfH);
-    // Portrait gets up to 1.8x the pull-back: the cluster is wide, and at 1.4x
-    // the corners (including the sign) were being cropped away.
-    const distance = Math.max(fitV, Math.min(fitH, fitV * 1.8)) * 0.95;
+    return Math.max(fitV, Math.min(fitH, fitV * 1.8)) * 0.95;
+  }
 
-    this.controls.target.copy(this.frameCenter);
-    this.camera.position
-      .copy(this.frameCenter)
-      .addScaledVector(VIEW_DIRECTION, distance);
-    this.camera.lookAt(this.frameCenter);
-    this.controls.update();
+  private overviewPosition(distance = this.overviewDistance()): THREE.Vector3 {
+    return this.frameCenter.clone().addScaledVector(VIEW_DIRECTION, distance);
+  }
+
+  /* ------------------------------------------------- navigation panel flights */
+
+  /**
+   * Flies the camera to a building's marker, keeping the current compass
+   * heading so the move reads as "zooming in" rather than a jump cut.
+   * Returns false if no marker hangs from `node`.
+   */
+  focusMarker(node: string): boolean {
+    const marker = this.markers.find(
+      (candidate) => candidate.definition.node.toLowerCase() === node.toLowerCase(),
+    );
+    if (!marker) return false;
+
+    const target = marker.anchor.clone();
+    const heading = this.camera.position.clone().sub(this.controls.target).setY(0);
+    if (heading.lengthSq() < 1e-6) heading.copy(VIEW_DIRECTION).setY(0);
+    heading.normalize();
+
+    const distance = 78;
+    const elevation = THREE.MathUtils.degToRad(34);
+    const position = target
+      .clone()
+      .addScaledVector(heading, Math.cos(elevation) * distance)
+      .setY(target.y + Math.sin(elevation) * distance);
+
+    this.startGlide(position, target);
+    return true;
+  }
+
+  /** Flies back to the opening overview of all the marked buildings. */
+  resetView(): void {
+    if (this.frameRadius <= 0) return;
+    this.startGlide(this.overviewPosition(), this.frameCenter.clone());
+  }
+
+  private startGlide(toPos: THREE.Vector3, toTarget: THREE.Vector3): void {
+    this.touched = true;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) {
+      this.camera.position.copy(toPos);
+      this.controls.target.copy(toTarget);
+      this.controls.update();
+      this.glide = null;
+      return;
+    }
+    this.glide = {
+      fromPos: this.camera.position.clone(),
+      fromTarget: this.controls.target.clone(),
+      toPos,
+      toTarget,
+      t: 0,
+    };
+  }
+
+  private updateGlide(dt: number): void {
+    const glide = this.glide;
+    if (!glide) return;
+    glide.t = Math.min(1, glide.t + dt / 1.4);
+    const t = glide.t;
+    const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    this.camera.position.lerpVectors(glide.fromPos, glide.toPos, eased);
+    this.controls.target.lerpVectors(glide.fromTarget, glide.toTarget, eased);
+    if (t >= 1) this.glide = null;
   }
 
   /**
@@ -785,7 +866,11 @@ export class CampusView {
   }
 
   update(dt: number): void {
-    if (this.navigation.update(dt)) this.touched = true;
+    if (this.navigation.update(dt)) {
+      this.touched = true;
+      this.glide = null; // WASD takes over from a panel flight.
+    }
+    this.updateGlide(dt);
     this.controls.update(dt);
 
     this.elapsed += dt;

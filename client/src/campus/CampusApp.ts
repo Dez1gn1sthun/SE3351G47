@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CampusOptions } from '../shared/routes';
 import { requireElement } from '../shared/dom';
+import { CampusNav } from './CampusNav';
 import { CampusView } from './CampusView';
 import { LoaderOverlay } from './LoaderOverlay';
 import { RoomView } from './RoomView';
@@ -32,6 +33,9 @@ export class CampusApp {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly campus: CampusView;
   private readonly loader: LoaderOverlay;
+
+  /** Buildings & rooms panel (GS-16). */
+  private readonly nav: CampusNav;
 
   // Holds the room view when it has been loaded.
   // null means that the room scene is not currently loaded.
@@ -71,6 +75,13 @@ export class CampusApp {
 
     // Create the loading overlay and connect its retry button.
     this.loader = new LoaderOverlay(() => this.retry());
+
+    // Navigation panel: fly to a building, or step into one of its rooms.
+    this.nav = new CampusNav({
+      onFocusBuilding: (marker) => this.campus.focusMarker(marker),
+      onResetView: () => this.campus.resetView(),
+      onOpenRoom: (roomId) => void this.openRoom(roomId),
+    });
   }
 
   /**
@@ -116,8 +127,14 @@ export class CampusApp {
       // Position the marker cards at their buildings on the 3D model.
       this.campus.positionLabels();
 
-      // Entry-screen area choice: go straight into that room.
+      // The directory is small; load it after the model so it never delays first paint.
+      void this.nav.load().then(() => this.nav.setEnabled(this.mode === 'campus'));
+
+      // Entry-screen area choice: go straight into that room, or fly to a building.
       if (this.options.room) void this.openRoom(this.options.room);
+      else if (this.options.focus && !this.campus.focusMarker(this.options.focus)) {
+        console.warn(`No building marker "${this.options.focus}" to focus on.`);
+      }
     } catch (error) {
       // Display an error message if the campus model cannot load.
       this.loader.showError(error);
@@ -151,11 +168,22 @@ export class CampusApp {
           }
         });
       } else {
-        // Nothing to open yet: a label rather than a button that does nothing.
+        // No scan yet: the card flies to the building and opens its details
+        // (description, notable places) in the Buildings & rooms panel.
+        const node = definition.node;
+        const showDetails = (): void => {
+          this.campus.focusMarker(node);
+          this.nav.showBuilding(node);
+        };
         card.classList.add('sign--soon');
-        card.removeAttribute('tabindex');
-        card.setAttribute('role', 'note');
-        card.setAttribute('aria-label', `${definition.title}: ${definition.hint}`);
+        card.setAttribute('aria-label', `${definition.title}: room scan coming soon. Show building details`);
+        card.addEventListener('click', showDetails);
+        card.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            showDetails();
+          }
+        });
       }
 
       document.body.append(card);
@@ -267,6 +295,7 @@ export class CampusApp {
     this.hud.hidden = inRoom;
     this.roomBar.hidden = !inRoom;
     this.roomHint.hidden = !inRoom;
+    this.nav.setEnabled(!inRoom);
   }
 
   /* ---------------------------------------------------------------- events */

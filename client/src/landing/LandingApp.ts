@@ -1,7 +1,9 @@
 import { campusUrl } from '../shared/routes';
 import { Analytics } from './Analytics';
 import type { ContentRepository, ProgramLink } from './ContentRepository';
+import { buildDirectory } from '../shared/directory';
 import { EntryScreen } from './EntryScreen';
+import { NavigationPanel } from './NavigationPanel';
 import { Preferences } from './Preferences';
 import { TextTour } from './TextTour';
 
@@ -15,16 +17,22 @@ export class LandingApp {
   private readonly preferences = new Preferences();
   private readonly entry: EntryScreen;
   private readonly textTour: TextTour;
+  private readonly navigation: NavigationPanel;
 
   constructor(private readonly content: ContentRepository) {
     this.entry = new EntryScreen({
       onViewCampus: () => this.openCampus(),
-      onOpenRoom: () => this.openCampus('aceb-1420'),
+      onOpenRoom: () => this.openCampus({ room: 'aceb-1420' }),
       onTextTour: () => this.openTextTour(),
     });
     this.textTour = new TextTour({
       onViewCampus: () => this.openCampus(),
       onBack: () => this.showEntry(),
+    });
+    this.navigation = new NavigationPanel({
+      onOpenRoom: (room) => this.openCampus({ room }),
+      onFocusBuilding: (focus) => this.openCampus({ focus }),
+      onReadMore: (area) => this.openTextTour(undefined, area),
     });
   }
 
@@ -37,30 +45,34 @@ export class LandingApp {
       const content = await this.content.load();
       this.analytics.setEndpoint(content.site.analyticsEndpoint);
       this.applyProgramLink(content.site.programLink);
-      this.textTour.render(content.areas);
+      const directory = buildDirectory(content);
+      this.textTour.render(content.areas, directory);
+      this.navigation.render(directory);
     } catch (error) {
       console.error(error);
+      this.navigation.disable();
       this.entry.disableTextTour(
         'The text tour could not be loaded. Start the site with "npm run dev" or "npm start" rather than opening the HTML file directly.',
       );
     }
   }
 
-  private openCampus(room?: string): void {
+  private openCampus(target: { room?: string; focus?: string } = {}): void {
+    const { room, focus } = target;
     if (!supportsWebGL()) {
       this.openTextTour('3D graphics are not available on this device, so here is the text version of the tour.');
       return;
     }
     const lowPerf = this.entry.lowPerf;
     this.preferences.lowPerf = lowPerf;
-    this.analytics.track('campus_open', { from: this.currentScreen(), lowPerf, room: room ?? 'campus' });
-    window.location.assign(campusUrl({ lowPerf, room }));
+    this.analytics.track('campus_open', { from: this.currentScreen(), lowPerf, room: room ?? focus ?? 'campus' });
+    window.location.assign(campusUrl({ lowPerf, room, focus }));
   }
 
-  private openTextTour(notice?: string): void {
-    this.analytics.track('text_tour_open', { from: this.currentScreen() });
+  private openTextTour(notice?: string, areaId?: string): void {
+    this.analytics.track('text_tour_open', { from: this.currentScreen(), area: areaId ?? null });
     this.entry.setVisible(false);
-    this.textTour.open(notice);
+    this.textTour.open(notice, areaId);
   }
 
   private showEntry(): void {
